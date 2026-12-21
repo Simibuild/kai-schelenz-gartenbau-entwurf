@@ -32,6 +32,11 @@
   function touch(u) { var v = cache.get(u); if (v) { cache.delete(u); cache.set(u, v); } return v; }
   P.drawImage = function (img) {
     var m;
+    /* Bild nicht geladen: ueberspringen statt abstuerzen (sonst friert die Animation ein) und einmal neu laden */
+    if (img instanceof HTMLImageElement && img.complete && !img.naturalWidth) {
+      if (img.src && !img.fluessigRetry) { img.fluessigRetry = true; var again = img.src; setTimeout(function () { img.src = again; }, 1500); }
+      return;
+    }
     if (img instanceof HTMLImageElement && img.naturalWidth >= 480 && (m = RE.exec(img.currentSrc || img.src))) {
       var key = m[1] + '|' + m[3], s = seqs[key] || (seqs[key] = { pre: m[1], ext: m[3], pad: m[2].length, last: -1, dir: 1 });
       var i = +m[2];
