@@ -2,6 +2,59 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
+<script>
+/* fluessig: entpackt die Bilder der Scroll-Sequenz im Hintergrund, damit das Scrollen nicht stockt */
+(function () {
+  if (!window.createImageBitmap || !window.fetch || !window.CanvasRenderingContext2D) return;
+  var P = CanvasRenderingContext2D.prototype, draw = P.drawImage;
+  var RE = /^(.*?)(\d{3,4})(\.(?:webp|jpe?g)(?:\?.*)?)$/i;
+  var BUDGET = (window.innerWidth < 768 ? 110 : 260) * 1e6;   /* entpackte Bytes im Speicher */
+  var cache = new Map(), bytes = 0, busy = {}, bad = {}, queue = [], running = 0, seqs = {};
+  function url(s, i) { var n = String(i); while (n.length < s.pad) n = '0' + n; return s.pre + n + s.ext; }
+  function pump() {
+    while (running < 3 && queue.length) (function (u) {
+      if (cache.has(u) || busy[u] || bad[u]) return;
+      busy[u] = true; running++;
+      fetch(u).then(function (r) { if (!r.ok) throw 0; return r.blob(); })
+        .then(function (b) { return createImageBitmap(b); })
+        .then(function (bm) {
+          cache.set(u, bm); bytes += bm.width * bm.height * 4;
+          var it = cache.keys();
+          while (bytes > BUDGET && cache.size > 4) {
+            var k = it.next().value, old = cache.get(k);
+            cache.delete(k); bytes -= old.width * old.height * 4; old.close();
+          }
+        })
+        .catch(function () { bad[u] = true; })
+        .then(function () { delete busy[u]; running--; pump(); });
+    })(queue.shift());
+  }
+  function touch(u) { var v = cache.get(u); if (v) { cache.delete(u); cache.set(u, v); } return v; }
+  P.drawImage = function (img) {
+    var m;
+    if (img instanceof HTMLImageElement && img.naturalWidth >= 480 && (m = RE.exec(img.currentSrc || img.src))) {
+      var key = m[1] + '|' + m[3], s = seqs[key] || (seqs[key] = { pre: m[1], ext: m[3], pad: m[2].length, last: -1, dir: 1 });
+      var i = +m[2];
+      if (i !== s.last) {
+        if (s.last >= 0) s.dir = i > s.last ? 1 : -1;
+        s.last = i;
+        var want = [i];
+        for (var k = 1; k <= 18; k++) if (i + s.dir * k >= 0) want.push(i + s.dir * k);
+        for (k = 1; k <= 4; k++) if (i - s.dir * k >= 0) want.push(i - s.dir * k);
+        queue = want.map(function (x) { return url(s, x); });
+        pump();
+      }
+      var bm = touch(url(s, i));
+      for (var d = 1; !bm && d <= 3; d++) bm = touch(url(s, i - s.dir * d)) || touch(url(s, i + s.dir * d));
+      if (bm && bm.width === img.naturalWidth) {
+        var a = Array.prototype.slice.call(arguments); a[0] = bm;
+        return draw.apply(this, a);
+      }
+    }
+    return draw.apply(this, arguments);
+  };
+})();
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Garten- und Landschaftsbau Treuchtlingen | Kai Schelenz Gartenbau</title>
 <meta name="description" content="Gartenbau, Erdbau, Baggerarbeiten, Abbruch, Terrassen-, Zaun- und Poolbau aus einer Hand. Kai Schelenz Gartenbau aus Treuchtlingen, persönlich und überregional im Einsatz. Jetzt Beratung anfragen.">
